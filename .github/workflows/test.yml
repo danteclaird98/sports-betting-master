@@ -20,6 +20,11 @@ jobs:
       - run: npm run test:models
       - run: python3 -m pytest -q
       - run: node --check web/app.js
+      - name: Browser ticket evidence workflow
+        run: |
+          python3 -m pip install -r requirements-browser-test.txt
+          python3 -m playwright install --with-deps chromium
+          python3 tests/browser/ticket_evidence.py
   secrets:
     runs-on: ubuntu-latest
     steps:

@@ -47,8 +47,12 @@ Run the repository's normal build and test checks, then validate the config with
 Keep exactly one writer machine for the SQLite volume. Inspect existing machines before using `fly scale count 1 -a edgeodds-danteclaird`; do not remove an unrelated machine or its volume. The deployment command disables Fly's automatic spare-machine creation:
 
 ```sh
-fly deploy --config fly.toml --ha=false
+test -z "$(git status --porcelain --untracked-files=normal)"
+edgeboard_release_commit=$(git rev-parse HEAD)
+fly deploy --config fly.toml --ha=false --build-arg SOURCE_COMMIT="$edgeboard_release_commit"
 ```
+
+Pass the full reviewed commit as SOURCE_COMMIT so `/health` and the image revision label identify the declared release. Check that value after deployment; it is a declared marker, not independent proof of image integrity. See [Fly deploy build arguments](https://fly.io/docs/flyctl/deploy/). Untracked application changes must also be reviewed before release.
 
 The immediate deployment strategy permits brief downtime to avoid rolling old/new application writers. Automatic stopping is off and the minimum is one machine. These settings do not remove pre-existing extra machines; verify machine count separately. Do not enable horizontal scaling or place independent writable copies of the same logical databases in multiple regions.
 

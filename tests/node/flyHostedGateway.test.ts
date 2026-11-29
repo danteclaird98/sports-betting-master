@@ -48,7 +48,7 @@ test('built gateway accepts Fly HTTPS requests and rejects host/origin/session v
   const child = spawn(process.execPath,['dist/server.mjs'],{
     cwd:process.cwd(), detached:grouped,
     env:{PATH:process.env.PATH,...configuredEnv,PORT:String(port),FUSION_INTERNAL_PORT:String(internal),
-      WORKSPACE_USER:'owner',
+      WORKSPACE_USER:'owner',SOURCE_COMMIT:'a'.repeat(40),
       WORKSPACE_PASSWORD:password,WORKSPACE_SESSION_SECRET:randomBytes(32).toString('hex'),
       EDGEBOARD_DB:join(folder,'edgeboard.sqlite3'),EDGEFUSION_DB:join(folder,'edgefusion.sqlite3')},
     stdio:['ignore','ignore','pipe'],
@@ -84,6 +84,7 @@ test('built gateway accepts Fly HTTPS requests and rejects host/origin/session v
       await new Promise(resolve=>setTimeout(resolve,100));
     }
     assert.equal(healthy,true,`Hosted gateway health failed: ${startupError}`);
+    assert.equal(JSON.parse((await send('/health')).body).sourceCommit,'a'.repeat(40));
     assert.equal((await send('/health',{headers:{Host:'untrusted.example'}})).status,403);
     assert.equal((await send('/session')).status,401);
     assert.equal((await send('/api/provider-imports')).status,401);
@@ -116,6 +117,23 @@ test('built gateway accepts Fly HTTPS requests and rejects host/origin/session v
     assert.equal(protocol.status,200);
     assert.equal(JSON.parse(protocol.body).bettingDecision,'HOLD');
     const privateHeaders={Cookie:cookie,Origin:'https://'+hostname,'Content-Type':'application/json'};
+    assert.equal((await send('/edgeboard-api/ticket-captures')).status,401);
+    const pixel='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
+    const ticket={owner:'owner',requestId:'hosted-ticket-001',manualReviewed:true,mode:'paper',venue:'QA fixture',currency:'USD',externalTicketId:null,stakeCents:null,totalReturnCents:null,sourceReference:null,sourceCapturedAt:null,payoutTerms:null,legs:[{participant:'Synthetic Home',event:'Synthetic fixture',market:'moneyline',side:'Home',line:null,period:'full_game'}],image:{mime:'image/png',base64:pixel}};
+    const saveTicket=async(body:unknown)=>send('/edgeboard-api/ticket-captures',{method:'POST',headers:privateHeaders,body:JSON.stringify(body)});
+    const rejected=await saveTicket({...ticket,venue:''});assert.equal(rejected.status,400);assert.equal(JSON.parse(rejected.body).rejected,true);
+    assert.equal((await saveTicket({...ticket,owner:'other'})).status,403);
+    const ticketResponse=await saveTicket(ticket);assert.equal(ticketResponse.status,200);const captured=JSON.parse(ticketResponse.body);
+    assert.equal(captured.status,'REVIEW_REQUIRED');assert.equal(captured.ocrPerformed,false);assert.equal(captured.executionEnabled,false);assert.equal(captured.provenance,'USER_REPORTED');
+    const ticketReplay=JSON.parse((await saveTicket(ticket)).body);assert.equal(ticketReplay.id,captured.id);assert.equal(ticketReplay.payloadHash,captured.payloadHash);assert.equal(ticketReplay.replayed,true);
+    const conflictTicket=await saveTicket({...ticket,venue:'changed'});assert.equal(conflictTicket.status,400);assert.equal(JSON.parse(conflictTicket.body).rejected,true);
+    const ticketHistory=JSON.parse((await send('/edgeboard-api/ticket-captures',{headers:{Cookie:cookie}})).body);assert.equal(ticketHistory.entries.length,1);assert.equal(ticketHistory.entries[0].image.base64,undefined);
+    const ticketDetail=JSON.parse((await send('/edgeboard-api/ticket-capture?id='+captured.id,{headers:{Cookie:cookie}})).body);assert.equal(ticketDetail.capture.image.base64,pixel);
+    const ledgerHeaders=privateHeaders;
+    const ledger=JSON.parse((await send('/edgeboard-api/wager-ledger',{headers:{Cookie:cookie}})).body);assert.equal(ledger.protocol,'revision-receipt-v1');assert.equal(ledger.revision,0);
+    const ledgerWrite={action:'save',owner:'owner',requestId:'hosted-ledger-001',expectedRevision:0,wagers:[]};
+    const writtenLedger=JSON.parse((await send('/edgeboard-api/wager-ledger',{method:'POST',headers:ledgerHeaders,body:JSON.stringify(ledgerWrite)})).body);assert.equal(writtenLedger.status,'saved');
+    const reconciled=JSON.parse((await send('/edgeboard-api/wager-ledger',{method:'POST',headers:ledgerHeaders,body:JSON.stringify({...ledgerWrite,action:'reconcile'})})).body);assert.deepEqual(reconciled,writtenLedger);
     const importBody={request_id:'hosted-import-001',format:'normalized',payload:[{
       provider:'synthetic',event_id:'synthetic:123',event:'Away @ Home',league:'NFL',bookmaker:'fixture',
       selection:'Home',period:'full_game',rules:'unknown',market:'moneyline',decimal_price:2,

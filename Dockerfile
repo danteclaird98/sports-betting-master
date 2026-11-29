@@ -22,5 +22,6 @@ RUN npm run build
 ENV HOST=0.0.0.0 PORT=3000 EDGEBOARD_DB=/var/data/edgeboard.sqlite3 EDGEFUSION_DB=/var/data/edgefusion.sqlite3
 ARG SOURCE_COMMIT
 ENV SOURCE_COMMIT=${SOURCE_COMMIT}
+LABEL org.opencontainers.image.revision=${SOURCE_COMMIT}
 EXPOSE 3000
 CMD ["node", "dist/server.mjs"]

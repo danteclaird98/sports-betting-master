@@ -1,0 +1,2 @@
+# Test-only; Microsoft Playwright, pinned from the official PyPI package.
+playwright==1.65.2

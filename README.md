@@ -57,6 +57,16 @@ Source-backed receiving forecasts, separate frozen 2026 validation evidence and 
 
 The private forward log also supports [read-only outcome evaluation](docs/RECEIVING_FORWARD_EVALUATION.md): exact final-game evidence, unresolved-case accounting, same-cohort Brier/log-loss comparisons, and downloadable source receipts. It never changes saved forecasts or approves bets.
 
+## Exact ticket evidence
+
+Open **Full EdgeBoard workspace → Ticket evidence** (`/edgeboard/#tickets`) to save
+manually reviewed ticket details and an optional PNG/JPEG screenshot up to300KiB.
+Unreadable fields remain unknown; image bytes and SHA-256 are retained privately.
+Proposed, paper and user-reported actual captures stay separate from the wager ledgers.
+OCR, source rechecks and cashout prediction are not performed by this capture workflow.
+Execution stays disabled. Receipt replay and private history support uncertain-save
+recovery; unsaved image drafts stay only in this tab's memory.
+
 ## Data imports and provider setup
 
 Under **Data sources**, choose normalized JSON, SportsGameOdds snapshots, The Odds API responses, OddsHarvester exports or the versioned EdgeOdds→EdgeBoard contract. Samples remain historical demo fixtures, excluded from best-price selection.

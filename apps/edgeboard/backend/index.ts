@@ -1,3 +1,4 @@
+import { saveTicketCapture, listTicketCaptures, getTicketCapture, TicketInputError } from './ticketCaptures';
 import { ledgerRequestOwnerMatches } from '../shared/ledgerOwner';
 import { sgoRequestOwnerMatches } from '../shared/sgoOwner';
 import { sportsGameOddsStatus, refreshSportsGameOdds, sportsGameOddsHistory } from './sportsGameOdds';
@@ -101,6 +102,23 @@ import { receivingForwardEvaluation } from './receivingForwardEvaluation';
 import { receivingForwardProtocol } from './receivingForwardCore';
 
 export const handler = router({
+  'GET /api/ticket-captures': [requireAuth(), async ctx => {
+    try { return json(await listTicketCaptures(ctx.user!.userId)); }
+    catch { return error('Private ticket evidence unavailable. Retry reload.',503); }
+  }],
+  'GET /api/ticket-capture': [requireAuth(), async ctx => {
+    try { return json(await getTicketCapture(ctx.user!.userId,ctx.query.id)); }
+    catch (failure) { return error(failure instanceof Error && failure.message==='Capture not found' ? 'Capture not found' : 'Private capture unavailable',failure instanceof Error && failure.message==='Capture not found'?404:400); }
+  }],
+  'POST /api/ticket-captures': [requireAuth(), async ctx => {
+    if (!ctx.body || typeof ctx.body!=='object' || (ctx.body as {owner?:unknown}).owner!==ctx.user!.userId) return json({error:'Account changed. Reload ticket evidence.',rejected:true},403);
+    try { return json(await saveTicketCapture(ctx.user!.userId,ctx.body)); }
+    catch (failure) {
+      if (failure instanceof TicketInputError) return json({error:failure.message,rejected:true},400);
+      return error('Capture save could not be confirmed. Reload receipts before retrying the unchanged request.',503);
+    }
+  }],
+
   'GET /api/sgo/status': [async () => {
     try { return json(await sportsGameOddsStatus()); }
     catch { return error('SportsGameOdds configuration unavailable; no provider request made.', 502); }
@@ -667,7 +685,7 @@ export const handler = router({
         return json(
           await saveWagerLedger(
             ctx.user!.userId,
-            (ctx.body as { wagers?: unknown })?.wagers,
+            ctx.body,
           ),
         );
       } catch (e) {

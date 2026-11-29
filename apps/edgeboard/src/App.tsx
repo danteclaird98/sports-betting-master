@@ -1,3 +1,4 @@
+import TicketCaptures from './TicketCaptures';
 import OddsBackend from './OddsBackend';
 import { useEffect, useState } from 'react';
 import AccountSlipWorkspace from './AccountSlipWorkspace';
@@ -28,7 +29,7 @@ import CaesarsEvidence from './CaesarsEvidence';
 import ParlayAudit from './ParlayAudit';
 import LiveResearchPage from './LiveResearchPage';
 
-type Workspace = 'today' | 'account' | 'live' | 'wagers' | 'model' | 'advanced';
+type Workspace = 'today' | 'account' | 'tickets' | 'live' | 'wagers' | 'model' | 'advanced';
 type AdvancedSection = 'markets' | 'models' | 'integrations';
 type WorkspaceRoute = { workspace: Workspace; advanced: AdvancedSection };
 
@@ -36,7 +37,7 @@ function readRoute(): WorkspaceRoute {
   const [workspace, section] = window.location.hash.slice(1).split('/');
   if (workspace === 'models') return { workspace: 'advanced', advanced: 'models' };
   const advanced = section === 'models' || section === 'integrations' ? section : 'markets';
-  if (workspace === 'account' || workspace === 'live' || workspace === 'wagers' || workspace === 'model' || workspace === 'advanced') {
+  if (workspace === 'account' || workspace === 'tickets' || workspace === 'live' || workspace === 'wagers' || workspace === 'model' || workspace === 'advanced') {
     return { workspace, advanced };
   }
   return { workspace: 'today', advanced: 'markets' };
@@ -132,6 +133,7 @@ function App() {
           >
             Advanced Research
           </button>
+          <button type="button" className={workspace === 'tickets' ? 'selected' : ''} aria-current={workspace === 'tickets' ? 'page' : undefined} onClick={() => open('tickets')}>Ticket evidence</button>
         </nav>
       </header>
       <main>
@@ -146,7 +148,8 @@ function App() {
             onResearchReceiver={openReceiver}
           />
         )}
-        {workspace === 'account' && <AccountSlipWorkspace />}
+        {workspace === 'account' && <><p><a href="#tickets">Open private ticket evidence →</a></p><AccountSlipWorkspace /></>}
+        {workspace === 'tickets' && <div className="advancedShell"><div className="advancedIntro"><h1>Ticket evidence</h1><p>Keep screenshots and manually reviewed details together. This does not place or settle a wager.</p></div><TicketCaptures /></div>}
         {workspace === 'live' && <LiveResearchPage />}
         {workspace === 'model' && (
           <div className="advancedShell independentModelWorkspace">

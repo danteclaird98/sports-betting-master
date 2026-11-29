@@ -82,7 +82,8 @@ with tempfile.TemporaryDirectory(prefix='ticket-browser-') as temp:
             page.get_by_role('button',name='Synthetic QA · Unknown ticket ID',exact=False).click()
             expect(page.get_by_alt_text('Exact saved user-reported ticket screenshot',exact=True)).to_be_visible()
             page.set_viewport_size({'width':390,'height':844})
-            assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), 'Mobile ticket overflow'
+            overflow = page.evaluate('''() => [...document.querySelectorAll('body *')].filter(el => el.getBoundingClientRect().right > innerWidth + 1 && getComputedStyle(el).position !== 'fixed').map(el => ({tag:el.tagName, class:el.className, width:el.getBoundingClientRect().width, right:el.getBoundingClientRect().right})).slice(0,15)''')
+            assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), f'Mobile ticket overflow: {overflow}'
             assert not failures, failures
             print('PASS: ticket screenshot/manual review/rejected-input recovery/lost acknowledgement/history/exact bytes/reload/mobile; no duplicate POST or provider requests')
             browser.close()

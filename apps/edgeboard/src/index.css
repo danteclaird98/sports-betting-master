@@ -1993,3 +1993,12 @@ td { border-color: rgba(255,255,255,.08); }
   html { scroll-behavior: auto; }
   *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }
+
+/* Ticket evidence includes immutable hashes and nested manual fields. */
+.ticketEvidence { min-width: 0; overflow-wrap: anywhere; }
+.ticketEvidence fieldset { min-width: 0; margin: 12px 0; }
+.ticketEvidence label { display: block; margin: 10px 0; }
+.ticketEvidence input:not([type='checkbox']),
+.ticketEvidence select { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; }
+.ticketEvidence button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.ticketEvidence pre { white-space: pre-wrap; overflow-wrap: anywhere; }

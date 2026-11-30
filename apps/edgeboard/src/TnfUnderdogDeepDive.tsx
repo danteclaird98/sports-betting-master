@@ -40,6 +40,9 @@ type Result = {
   }>;
   byPlayer: Array<{ player: string; offerCount: number; lines: GameLine[] }>;
   dataPolicy: string;
+  feedStatus?: 'CURRENT' | 'STALE_SOURCE' | 'NO_EVENTS';
+  feedNote?: string | null;
+  date?: { gameDate: string | null };
   recommendation: string;
   qualifiedPositiveEv: boolean;
 };
@@ -106,7 +109,10 @@ export default function TnfUnderdogDeepDive() {
       {result && (
         <div>
           <p role="status">
-            Source retrieved: {result.retrievedAt}. {result.sportLinesReturned}{' '}
+            {result.feedStatus === 'STALE_SOURCE' && (
+              <strong role="status">{result.feedNote ?? 'STALE_SOURCE: this game is dated before today.'} </strong>
+            )}
+            Game date: {result.date?.gameDate ?? 'unknown'}. Source retrieved: {result.retrievedAt}. {result.sportLinesReturned}{' '}
             available NFL lines, {result.gameLinesCount} assigned to the game;{' '}
             {result.allGamePlayers.length} names.
           </p>

@@ -112,6 +112,10 @@ export default function DailyDashboard({
       document.removeEventListener('visibilitychange', tick);
     };
   }, [report]);
+  // Load today's slate by default so the board is never blank on arrival.
+  useEffect(() => {
+    void scan();
+  }, []);
   async function scan() {
     setBusy(true);
     setMessage('');
@@ -209,6 +213,15 @@ export default function DailyDashboard({
           {message}
         </p>
       )}
+      {!report && busy && (
+        <section className="simpleWelcome" role="status">
+          <RefreshCw size={24} className="spin" />
+          <div>
+            <h2>Loading today’s slate…</h2>
+            <p>Checking eight sports. No wagers are placed and no provider credits are spent.</p>
+          </div>
+        </section>
+      )}
       {!report && !busy && (
         <section className="simpleWelcome">
           <ShieldCheck size={24} />
@@ -236,6 +249,8 @@ export default function DailyDashboard({
                   'Coverage is incomplete: some sources failed. Review their status below. '}
                 {scanState.unknownSources > 0 &&
                   'Some source diagnostics are missing or unrecognized. '}
+                {scanState.staleSources > 0 &&
+                  'Some feeds are STALE SOURCE (only events dated before today); that is not the same as no games. '}
                 Independent research forecasts are available separately; they do
                 not approve wagers.
               </p>

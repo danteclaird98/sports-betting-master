@@ -1,4 +1,9 @@
 import { getFreeUnderdogLines } from './freeUnderdog';
+import { classifyFeedEvents } from '../shared/feedFreshness';
+import { gameDate } from '../shared/gameDate';
+
+const TNF_EVENT = 'Seattle Seahawks at Denver Broncos';
+const TNF_KICKOFF_UTC = '2026-10-16T00:15:00Z';
 
 const players = [
   'Jaxon Smith-Njigba','George Holani','Bo Nix','AJ Barner','Courtland Sutton',
@@ -7,9 +12,11 @@ const players = [
 ];
 const nameKey=(name:string)=>name.toLowerCase().replace(/[^a-z0-9]/g,'');
 const KEYED=new Map(players.map(p=>[nameKey(p),p]));
-export async function thursdayUnderdogDeepDive() {
+export async function thursdayUnderdogDeepDive(now = Date.now()) {
   const board=await getFreeUnderdogLines({sport:'americanfootball_nfl',limit:1000});
-  const kickoff=Date.parse('2026-10-16T00:15:00Z');
+  const kickoff=Date.parse(TNF_KICKOFF_UTC);
+  // This research page is pinned to one game; once that date has passed the feed is stale, not empty.
+  const feed=classifyFeedEvents([TNF_KICKOFF_UTC],now);
   const gameLines=board.lines.filter(line=>{
     const eventDate=line.commenceTime?Date.parse(line.commenceTime):NaN;
     const normalized=line.event.toLowerCase();
@@ -47,7 +54,11 @@ export async function thursdayUnderdogDeepDive() {
   });
   return {
     source:board.source,sourceUrl:board.sourceUrl,retrievedAt:board.retrievedAt,
-    event:'Seattle Seahawks at Denver Broncos',kickoffUTC:'2026-10-16T00:15:00Z',
+    event:TNF_EVENT,kickoffUTC:TNF_KICKOFF_UTC,date:gameDate(TNF_KICKOFF_UTC),
+    feedStatus:feed.status,feed,
+    feedNote:feed.status==='STALE_SOURCE'
+      ?`STALE_SOURCE: this check is pinned to the ${feed.latestEventDate} game, which is before today (${feed.today}). Zero matching lines here does not mean there are no games.`
+      :null,
     sportLinesReturned:board.count,gameLinesCount:gameLines.length,
     allGamePlayers,requestedMarkets:specific,
     byPlayer,

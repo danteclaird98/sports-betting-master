@@ -565,6 +565,13 @@ export async function scanFreeUnderdog(input: {
   const checkedAt = Date.now();
   const blockedStatus =
     /^(closed|suspended|inactive|cancelled|canceled|settled|expired)$/i;
+  const sourceEventStartTimes = [
+    ...new Map(
+      board.lines
+        .filter((line) => matchesSport(line, input.sport))
+        .map((line) => [line.eventId || line.event, line.commenceTime]),
+    ).values(),
+  ];
   const allSportLines = board.lines.filter(
     (line) =>
       matchesSport(line, input.sport) &&
@@ -754,6 +761,7 @@ export async function scanFreeUnderdog(input: {
           : ('fresh' as const),
     sport: input.sport,
     marketTiming: input.marketTiming,
+    sourceEventStartTimes,
     maxQuoteAgeSeconds: 120,
     generatedAt: new Date().toISOString(),
     eventCount: new Set(allSportLines.map((line) => line.eventId || line.event))

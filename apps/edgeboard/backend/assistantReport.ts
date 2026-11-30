@@ -7,6 +7,7 @@ import { validateProbabilityPrice } from './probabilityPrice';
 import { getRecommendationReadiness } from './settlementSupport';
 import { priceAsOf } from '../shared/priceAsOf';
 import { gameDate, DEFAULT_GAME_DATE_TIMEZONE } from '../shared/gameDate';
+import { classifyFeedEvents } from '../shared/feedFreshness';
 
 type Options = {
   sport?: string;
@@ -127,6 +128,12 @@ export async function buildAssistantReport(input: Options = {}) {
   ]);
   const props = propResult.status === 'fulfilled' ? propResult.value : null;
   const games = gameResult.status === 'fulfilled' ? gameResult.value : null;
+  const propFeed = props
+    ? classifyFeedEvents(props.sourceEventStartTimes, now, window.timezone)
+    : null;
+  const gameFeed = games?.supported
+    ? classifyFeedEvents(games.sourceEventStartTimes, now, window.timezone)
+    : null;
   const quotes = games
     ? summarizeGameQuotes(games.quotes, window.from, window.to, now, window.timezone)
     : [];
@@ -213,20 +220,29 @@ export async function buildAssistantReport(input: Options = {}) {
     sourceHealth: [
       {
         source: 'Underdog public feed',
-        status: props ? 'RETRIEVED' : 'UNAVAILABLE',
+        // A feed whose events are all dated before today is stale, not "no games".
+        status: props
+          ? propFeed?.status === 'STALE_SOURCE'
+            ? 'STALE_SOURCE'
+            : 'RETRIEVED'
+          : 'UNAVAILABLE',
         retrievedAt: props?.sourceRetrievedAt ?? null,
         lines: props?.underdogPropsLoaded ?? 0,
+        feed: propFeed,
         cost: '$0',
       },
       {
         source: 'ESPN public odds',
         status: games
           ? games.supported
-            ? 'RETRIEVED'
+            ? gameFeed?.status === 'STALE_SOURCE'
+              ? 'STALE_SOURCE'
+              : 'RETRIEVED'
             : 'SPORT_UNSUPPORTED'
           : 'UNAVAILABLE',
         retrievedAt: games?.generatedAt ?? null,
         oddsTimestampAvailable: false,
+        feed: gameFeed,
         cost: '$0',
       },
     ],

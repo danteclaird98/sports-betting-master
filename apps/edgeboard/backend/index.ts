@@ -3,6 +3,7 @@ import { ledgerRequestOwnerMatches } from '../shared/ledgerOwner';
 import { sgoRequestOwnerMatches } from '../shared/sgoOwner';
 import { sportsGameOddsStatus, refreshSportsGameOdds, sportsGameOddsHistory } from './sportsGameOdds';
 import { router, json, error, requireAuth, auth, secrets } from '../../../runtime/sdk.ts';
+import { normalizeSportParam, UnknownSportError, type CanonicalSport } from '../shared/sportAliases';
 import { getConfig, scanEdges } from './engine';
 import { getNflResearchContext } from './context';
 import { getBankrollPolicy } from './edgePolicy';
@@ -100,6 +101,19 @@ import { receivingValidationReport } from './receivingValidation';
 import { saveReceivingForward, receivingForwardHistory } from './receivingForward';
 import { receivingForwardEvaluation } from './receivingForwardEvaluation';
 import { receivingForwardProtocol } from './receivingForwardCore';
+
+type SportResolution = { sport: string; response?: undefined } | { sport?: undefined; response: ReturnType<typeof json> };
+/** Resolve a sport alias before any provider work; unknown aliases are a 400, never an empty board. */
+function resolveSport(raw: unknown, fallback: CanonicalSport | 'all', allowAll = false): SportResolution {
+  try {
+    return { sport: normalizeSportParam(raw, fallback, { allowAll }) };
+  } catch (failure) {
+    if (!(failure instanceof UnknownSportError)) throw failure;
+    return {
+      response: json({ error: failure.message, code: failure.code, sport: failure.input, supported: failure.candidates }, 400),
+    };
+  }
+}
 
 export const handler = router({
   'GET /api/ticket-captures': [requireAuth(), async ctx => {
@@ -375,9 +389,11 @@ export const handler = router({
   ],
   'GET /api/research-pipeline': [
     async ({ query }) => {
+      const resolved = resolveSport(query.sport, 'americanfootball_nfl');
+      if (resolved.response) return resolved.response;
       try {
         return json(
-          await getResearchPipeline(query.sport ?? 'americanfootball_nfl'),
+          await getResearchPipeline(resolved.sport),
         );
       } catch (e) {
         return error(
@@ -695,9 +711,11 @@ export const handler = router({
   ],
   'GET /api/caesars-feed': [
     async ({ query }) => {
+      const resolved = resolveSport(query.sport, 'americanfootball_nfl');
+      if (resolved.response) return resolved.response;
       try {
         return json(
-          await loadCaesarsFeed(query.sport ?? 'americanfootball_nfl'),
+          await loadCaesarsFeed(resolved.sport),
         );
       } catch {
         return error(
@@ -740,10 +758,12 @@ export const handler = router({
   ],
   'GET /api/assistant-report': [
     async ({ query }) => {
+      const resolved = resolveSport(query.sport, 'americanfootball_nfl');
+      if (resolved.response) return resolved.response;
       try {
         return json(
           await buildAssistantReport({
-            sport: query.sport,
+            sport: resolved.sport,
             date: query.date,
             timezone: query.timezone,
           }),
@@ -759,16 +779,17 @@ export const handler = router({
   'POST /api/assistant-report': [
     requireAuth(),
     async ({ body }) => {
+      const input = (body ?? {}) as {
+        sport?: string;
+        date?: string;
+        timezone?: string;
+        includeReferences?: boolean;
+      };
+      const resolved = resolveSport(input.sport, 'americanfootball_nfl');
+      if (resolved.response) return resolved.response;
       try {
         return json(
-          await buildAssistantReport(
-            (body ?? {}) as {
-              sport?: string;
-              date?: string;
-              timezone?: string;
-              includeReferences?: boolean;
-            },
-          ),
+          await buildAssistantReport({ ...input, sport: resolved.sport }),
         );
       } catch {
         return error(
@@ -796,11 +817,12 @@ export const handler = router({
   'POST /api/reference-props': [
     requireAuth(),
     async ({ body }) => {
+      const input = (body ?? {}) as { sport?: string; offset?: number };
+      const resolved = resolveSport(input.sport, 'americanfootball_nfl');
+      if (resolved.response) return resolved.response;
       try {
         return json(
-          await loadPropReferences(
-            (body ?? {}) as { sport?: string; offset?: number },
-          ),
+          await loadPropReferences({ ...input, sport: resolved.sport }),
         );
       } catch {
         return error(
@@ -826,10 +848,12 @@ export const handler = router({
   ],
   'GET /api/free-source-health': [
     async ({ query }) => {
+      const resolved = resolveSport(query.sport, 'baseball_mlb');
+      if (resolved.response) return resolved.response;
       try {
         return json({
           readOnly: true,
-          ...(await getFreeUnderdogHealth(query.sport ?? 'baseball_mlb')),
+          ...(await getFreeUnderdogHealth(resolved.sport)),
         });
       } catch (sourceError) {
         const message =
@@ -855,12 +879,14 @@ export const handler = router({
   ],
   'GET /api/v1/underdog': [
     async ({ query }) => {
+      const resolved = resolveSport(query.sport, 'all', true);
+      if (resolved.response) return resolved.response;
       try {
         const requestedLimit = Number(query.limit ?? '250');
         const limit = Number.isFinite(requestedLimit) ? requestedLimit : 250;
         return json(
           await getFreeUnderdogLines({
-            sport: query.sport ?? 'all',
+            sport: resolved.sport,
             limit,
             includeSeasonMarkets: query.includeSeasonMarkets === 'true',
             player: query.player,
@@ -886,11 +912,13 @@ export const handler = router({
   ],
   'GET /api/v1/game-odds': [
     async ({ query }) => {
+      const resolved = resolveSport(query.sport, 'baseball_mlb');
+      if (resolved.response) return resolved.response;
       try {
         const requestedHours = Number(query.hours ?? '48');
         const hours = Number.isFinite(requestedHours) ? requestedHours : 48;
         return json(
-          await getFreeGameOdds(query.sport ?? 'baseball_mlb', hours),
+          await getFreeGameOdds(resolved.sport, hours),
         );
       } catch (sourceError) {
         const message =
@@ -939,6 +967,8 @@ export const handler = router({
   ],
   'GET /api/assistant-scan': [
     async ({ query }) => {
+      const resolved = resolveSport(query.sport, 'americanfootball_nfl');
+      if (resolved.response) return resolved.response;
       try {
         const scanType = query.scan === 'kym' ? 'kym' : 'props';
         const marketTiming =
@@ -954,7 +984,7 @@ export const handler = router({
         const from = new Date(Date.now() - 60 * 1000);
         const to = new Date(Date.now() + hours * 60 * 60 * 1000);
         const scan = await scanEdges({
-          sport: query.sport ?? 'americanfootball_nfl',
+          sport: resolved.sport,
           mode: 'live',
           scanType,
           marketTiming: scanType === 'kym' ? 'pregame' : marketTiming,
@@ -967,7 +997,7 @@ export const handler = router({
           readOnly: true,
           purpose: 'assistant-readable EdgeBoard snapshot',
           requested: {
-            sport: query.sport ?? 'americanfootball_nfl',
+            sport: resolved.sport,
             scanType,
             marketTiming: scanType === 'kym' ? 'pregame' : marketTiming,
             hours,
@@ -1008,20 +1038,21 @@ export const handler = router({
   ],
   'POST /api/scan': [
     async ({ body }) => {
+      const input = (body ?? {}) as {
+        sport?: string;
+        mode?: string;
+        scanType?: 'props' | 'kym';
+        marketTiming?: 'auto' | 'pregame' | 'live';
+        commenceTimeFrom?: string;
+        commenceTimeTo?: string;
+        offset?: number;
+        limit?: number;
+      };
+      const resolved = resolveSport(input.sport, 'baseball_mlb');
+      if (resolved.response) return resolved.response;
       try {
         return json(
-          await scanEdges(
-            (body ?? {}) as {
-              sport?: string;
-              mode?: string;
-              scanType?: 'props' | 'kym';
-              marketTiming?: 'auto' | 'pregame' | 'live';
-              commenceTimeFrom?: string;
-              commenceTimeTo?: string;
-              offset?: number;
-              limit?: number;
-            },
-          ),
+          await scanEdges({ ...input, sport: resolved.sport }),
         );
       } catch (scanError) {
         const message =

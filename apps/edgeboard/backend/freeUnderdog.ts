@@ -81,6 +81,7 @@ const sportAliases: Record<string, string[]> = {
   americanfootball_ncaaf: ['CFB', 'NCAAF'],
   basketball_nba: ['NBA'],
   basketball_wnba: ['WNBA'],
+  basketball_ncaab: ['CBB'],
   icehockey_nhl: ['NHL'],
   tennis: ['TENNIS'],
   mma: ['MMA'],

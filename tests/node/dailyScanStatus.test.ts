@@ -60,3 +60,15 @@ test('unknown diagnostics remain visible alongside a retrieved feed', () => {
   assert.equal(result.status,'NO_UPCOMING_PRICES');
   assert.equal(result.unknownSources,1);
 });
+test('a stale source is reported as STALE_SOURCE, never as no games', () => {
+  const result = dailyScanStatus([sport('RETRIEVED', 'STALE_SOURCE')], 0);
+  assert.equal(result.status, 'STALE_SOURCE');
+  assert.equal(result.staleSources, 1);
+  assert.equal(result.unknownSources, 0);
+  assert.match(result.description, /not evidence that there are no games/);
+});
+test('stale sources stay counted when other sources still returned prices', () => {
+  const result = dailyScanStatus([sport('RETRIEVED', 'STALE_SOURCE')], 2);
+  assert.equal(result.status, 'RESEARCH_ONLY');
+  assert.equal(result.staleSources, 1);
+});

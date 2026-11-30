@@ -133,6 +133,8 @@ function emptyResult(sport: string, supported = true) {
     settlementPolicy: 'Exact market, selection and line identity is preserved. Sportsbook-specific grading rules are not independently verified.',
     quotes: [] as GameMarketQuote[],
     bestPrices: [] as GameMarketBestPrice[],
+    /** Start times of every event the source returned, before the upcoming-only filter. */
+    sourceEventStartTimes: [] as Array<string | null>,
   };
 }
 
@@ -414,6 +416,7 @@ export async function getFreeGameOdds(sport: string, hours = 48) {
   for (const event of scoreboards.flat()) {
     if (event.id) unique.set(event.id, event);
   }
+  const sourceEventStartTimes = [...unique.values()].map(event => event.competitions?.[0]?.date ?? event.date ?? null);
   const cutoff = Date.now() + boundedHours * 60 * 60 * 1000;
   const eligible = [...unique.values()].filter(event => {
     const time = Date.parse(event.competitions?.[0]?.date ?? event.date ?? '');
@@ -434,6 +437,7 @@ export async function getFreeGameOdds(sport: string, hours = 48) {
     bestPriceCount: best.length,
     quotes,
     bestPrices: best,
+    sourceEventStartTimes,
   };
   cache.set(cacheKey, { at: Date.now(), result });
   return result;

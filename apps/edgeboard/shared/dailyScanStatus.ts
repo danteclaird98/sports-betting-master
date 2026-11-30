@@ -31,13 +31,16 @@ export function dailyScanStatus(
   const unsupportedSources = sources.filter(
     (source) => source.status === 'SPORT_UNSUPPORTED',
   ).length;
+  const staleSources = sources.filter(
+    (source) => source.status === 'STALE_SOURCE',
+  ).length;
   const unknownSources = sports.reduce((sum, sport) => {
     if (!sport.sourceHealth?.length) return sum + (sport.status === 'UNAVAILABLE' ? 0 : 1);
     return sum + sport.sourceHealth.filter(source =>
-      !['RETRIEVED', 'UNAVAILABLE', 'SPORT_UNSUPPORTED'].includes(source.status)
+      !['RETRIEVED', 'UNAVAILABLE', 'SPORT_UNSUPPORTED', 'STALE_SOURCE'].includes(source.status)
     ).length;
   }, 0);
-  const evidence = { unavailableSources, retrievedSources, unsupportedSources, unknownSources };
+  const evidence = { unavailableSources, retrievedSources, unsupportedSources, staleSources, unknownSources };
 
   if (candidateCount > 0) {
     return {
@@ -55,6 +58,15 @@ export function dailyScanStatus(
       title: 'HOLD — prices need verification',
       description:
         'Public prices were returned for research. Betting value is not established. Review the independent model evidence and exact account offer; quote freshness, uncertainty and settlement checks remain required.',
+    };
+  }
+  if (staleSources > 0) {
+    return {
+      ...evidence,
+      status: 'STALE_SOURCE',
+      title: 'HOLD — source feed is stale',
+      description:
+        'A source returned only events dated before today. This is a stale feed, not evidence that there are no games. Retry later or check the source before drawing any conclusion.',
     };
   }
   if ((sports.length === 0 || unknownSources > 0) && retrievedSources === 0) {

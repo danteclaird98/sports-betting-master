@@ -1,4 +1,6 @@
 import type { ScanSourceHealth } from './dailyScanStatus';
+import type { PriceAsOf } from './priceAsOf';
+import type { GameDate } from './gameDate';
 
 export type MarketSample = {
   sport: string;
@@ -16,6 +18,9 @@ export type MarketSample = {
   retrievedAt: string | null;
   lineId?: string;
   period?: string;
+  /** Optional only so reports from older servers still parse; current servers always send both. */
+  asOf?: PriceAsOf;
+  date?: GameDate;
   offeredOddsTimestampVerified: false;
   accountVerified: false;
   estimatedEv: null;
@@ -70,6 +75,21 @@ function validSport(value: unknown): value is SportRow {
     (value.decisionReasons === undefined || Array.isArray(value.decisionReasons) && value.decisionReasons.every(text));
 }
 
+const nullableTimestamp = (value: unknown) => value === null || timestamp(value);
+
+function validAsOf(value: unknown): boolean {
+  return record(value) && nullableTimestamp(value.sourceTimestamp) && nullableTimestamp(value.fetchedAt) &&
+    (value.freshness === 'FRESH' || value.freshness === 'STALE') &&
+    Array.isArray(value.staleReasons) && value.staleReasons.every(text) &&
+    (value.availableSize === null || finite(value.availableSize) && value.availableSize >= 0) &&
+    typeof value.availableSizeReported === 'boolean';
+}
+
+function validGameDate(value: unknown): boolean {
+  return record(value) && nullableTimestamp(value.startTimeUtc) && text(value.timezone) &&
+    (value.gameDate === null || text(value.gameDate) && /^\d{4}-\d{2}-\d{2}$/.test(value.gameDate));
+}
+
 function validPrice(value: unknown): value is MarketSample {
   if (!record(value)) return false;
   return ['sport', 'sportName', 'event', 'market', 'selection', 'source', 'reason'].every(key => text(value[key])) &&
@@ -81,6 +101,8 @@ function validPrice(value: unknown): value is MarketSample {
     (value.retrievedAt === null || timestamp(value.retrievedAt)) &&
     (value.lineId === undefined || text(value.lineId)) &&
     (value.period === undefined || text(value.period)) &&
+    (value.asOf === undefined || validAsOf(value.asOf)) &&
+    (value.date === undefined || validGameDate(value.date)) &&
     value.offeredOddsTimestampVerified === false && value.accountVerified === false &&
     value.estimatedEv === null && value.researchStatus === 'WATCH_ONLY';
 }

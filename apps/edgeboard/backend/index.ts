@@ -11,6 +11,8 @@ import { getCoverageMatrix } from './coverage';
 import { getFreeUnderdogHealth, getFreeUnderdogLines } from './freeUnderdog';
 import { thursdayUnderdogDeepDive } from './tnfUnderdogDeepDive';
 import { getFreeGameOdds } from './freeGameOdds';
+import { priceAsOf } from '../shared/priceAsOf';
+import { gameDate } from '../shared/gameDate';
 import {
   archivePrediction,
   listPredictionLedger,
@@ -917,9 +919,19 @@ export const handler = router({
       try {
         const requestedHours = Number(query.hours ?? '48');
         const hours = Number.isFinite(requestedHours) ? requestedHours : 48;
-        return json(
-          await getFreeGameOdds(resolved.sport, hours),
-        );
+        const odds = await getFreeGameOdds(resolved.sport, hours);
+        // Evaluated per response: the provider result is cached, so freshness must not be.
+        const now = Date.now();
+        const stamp = <T extends { oddsTimestamp: null; retrievedAt: string; commenceTime: string }>(price: T) => ({
+          ...price,
+          asOf: priceAsOf({ sourceTimestamp: price.oddsTimestamp, fetchedAt: price.retrievedAt, availableSize: null }, now),
+          date: gameDate(price.commenceTime),
+        });
+        return json({
+          ...odds,
+          quotes: odds.quotes.map(stamp),
+          bestPrices: odds.bestPrices.map(stamp),
+        });
       } catch (sourceError) {
         const message =
           sourceError instanceof Error

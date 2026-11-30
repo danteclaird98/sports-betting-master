@@ -5,6 +5,8 @@ import baseline from './nflBaselineReport.json';
 import mlbBaseline from './mlbBaselineReport.json';
 import { validateProbabilityPrice } from './probabilityPrice';
 import { getRecommendationReadiness } from './settlementSupport';
+import { priceAsOf } from '../shared/priceAsOf';
+import { gameDate, DEFAULT_GAME_DATE_TIMEZONE } from '../shared/gameDate';
 
 type Options = {
   sport?: string;
@@ -67,6 +69,7 @@ export function summarizeGameQuotes(
   from: string,
   to: string,
   now = Date.now(),
+  timezone = DEFAULT_GAME_DATE_TIMEZONE,
 ) {
   const start = Date.parse(from),
     end = Date.parse(to);
@@ -94,6 +97,9 @@ export function summarizeGameQuotes(
       rawImpliedProbability: q.rawImpliedProbability,
       retrievedAt: q.retrievedAt,
       oddsTimestamp: q.oddsTimestamp,
+      // ESPN public odds expose neither a quote timestamp nor available size.
+      asOf: priceAsOf({ sourceTimestamp: q.oddsTimestamp, fetchedAt: q.retrievedAt, availableSize: null }, now),
+      date: gameDate(q.commenceTime, timezone),
       source: 'ESPN public odds',
       availability: 'UNKNOWN_ACCOUNT_AVAILABILITY',
       settlementRules: 'UNVERIFIED',
@@ -122,7 +128,7 @@ export async function buildAssistantReport(input: Options = {}) {
   const props = propResult.status === 'fulfilled' ? propResult.value : null;
   const games = gameResult.status === 'fulfilled' ? gameResult.value : null;
   const quotes = games
-    ? summarizeGameQuotes(games.quotes, window.from, window.to, now)
+    ? summarizeGameQuotes(games.quotes, window.from, window.to, now, window.timezone)
     : [];
   const events = [
     ...new Map(
@@ -271,6 +277,8 @@ export async function buildAssistantReport(input: Options = {}) {
       independentProbability: null,
       estimatedEv: null,
       observedAt: props?.sourceRetrievedAt ?? null,
+      asOf: priceAsOf(edge.asOf, now),
+      date: gameDate(edge.date.startTimeUtc, window.timezone),
     })),
     gamePrices: quotes.map((q) => ({
       ...q,

@@ -5,6 +5,8 @@ import {
   type ResearchResult,
 } from './researchControls';
 import { identity, marketKey } from '../shared/accountSlip';
+import { priceAsOf, type PriceAsOf } from '../shared/priceAsOf';
+import { gameDate, type GameDate } from '../shared/gameDate';
 
 type RecordLike = Record<string, unknown>;
 
@@ -67,6 +69,8 @@ type FreeEdge = {
   research: ResearchResult;
   displayPayoutMultiplier: number | null;
   priceBasis: 'decimal_price';
+  asOf: PriceAsOf;
+  date: GameDate;
 };
 
 const SOURCE_URL = 'https://api.underdogfantasy.com/v1/over_under_lines';
@@ -514,7 +518,12 @@ export async function getFreeUnderdogLines(input: {
       a.line - b.line ||
       a.lineId.localeCompare(b.lineId),
   );
-  const lines = matching.slice(offset, offset + limit);
+  const evaluatedAt = Date.now();
+  const lines = matching.slice(offset, offset + limit).map((line) => ({
+    ...line,
+    asOf: priceAsOf({ sourceTimestamp: line.lineUpdatedAt, fetchedAt: line.observedAt, availableSize: null }, evaluatedAt),
+    date: gameDate(line.commenceTime),
+  }));
   return {
     source: 'Underdog public board',
     sourceUrl: SOURCE_URL,
@@ -689,6 +698,9 @@ export async function scanFreeUnderdog(input: {
         research,
         displayPayoutMultiplier: offered.payoutMultiplier,
         priceBasis: 'decimal_price',
+        // The public pick'em feed exposes no available size.
+        asOf: priceAsOf({ sourceTimestamp: line.lineUpdatedAt, fetchedAt: line.observedAt, availableSize: null }, checkedAt),
+        date: gameDate(line.commenceTime),
       });
     }
   }

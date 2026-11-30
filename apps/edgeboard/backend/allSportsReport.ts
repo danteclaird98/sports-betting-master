@@ -1,5 +1,7 @@
 import { buildAssistantReport, dayWindow } from './assistantReport';
 import { dailyScanStatus } from '../shared/dailyScanStatus';
+import { priceAsOf } from '../shared/priceAsOf';
+import { gameDate } from '../shared/gameDate';
 
 const SPORTS = [
   ['baseball_mlb', 'MLB'],
@@ -66,6 +68,8 @@ export async function scanAllSports(date?: string, timezone?: string) {
         americanOdds: q.americanOdds,
         publicDecimalPrice: null,
         retrievedAt: q.retrievedAt ?? null,
+        asOf: priceAsOf({ sourceTimestamp: q.oddsTimestamp ?? null, fetchedAt: q.retrievedAt ?? null, availableSize: null }, now),
+        date: gameDate(q.startTime, window.timezone),
         offeredOddsTimestampVerified: false as const,
         accountVerified: false as const,
         estimatedEv: null,
@@ -100,6 +104,8 @@ export async function scanAllSports(date?: string, timezone?: string) {
         americanOdds: null,
         publicDecimalPrice: q.publicUnderdogDecimalPrice,
         retrievedAt: q.observedAt ?? null,
+        asOf: priceAsOf(q.asOf ?? { sourceTimestamp: null, fetchedAt: q.observedAt ?? null, availableSize: null }, now),
+        date: gameDate(q.startTime, window.timezone),
         offeredOddsTimestampVerified: false as const,
         accountVerified: false as const,
         estimatedEv: null,
@@ -130,6 +136,8 @@ export async function scanAllSports(date?: string, timezone?: string) {
         line: price.line,
         price: price.americanOdds,
         source: price.source,
+        asOf: price.asOf,
+        date: price.date,
         accountVerified: false,
         expectedValue: null,
       })),

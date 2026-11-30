@@ -12,8 +12,11 @@ await mkdir(join(folder, 'shared'));
 const original = await readFile(new URL('../../apps/edgeboard/backend/allSportsReport.ts', import.meta.url), 'utf8');
 await writeFile(join(folder, 'backend/allSportsReport.ts'), original
   .replace("from './assistantReport'", "from './assistantReport.ts'")
-  .replace("from '../shared/dailyScanStatus'", "from '../shared/dailyScanStatus.ts'"));
-await writeFile(join(folder, 'shared/dailyScanStatus.ts'), await readFile(new URL('../../apps/edgeboard/shared/dailyScanStatus.ts', import.meta.url)));
+  .replace("from '../shared/dailyScanStatus'", "from '../shared/dailyScanStatus.ts'")
+  .replace("from '../shared/priceAsOf'", "from '../shared/priceAsOf.ts'")
+  .replace("from '../shared/gameDate'", "from '../shared/gameDate.ts'"));
+for (const shared of ['dailyScanStatus.ts', 'priceAsOf.ts', 'gameDate.ts'])
+  await writeFile(join(folder, 'shared', shared), await readFile(new URL('../../apps/edgeboard/shared/' + shared, import.meta.url)));
 await writeFile(join(folder, 'backend/assistantReport.ts'), `
 export let fixture = (sport) => { throw Error(sport); };
 export function setFixture(next) { fixture = next; }
@@ -61,6 +64,22 @@ test('partial feed failure retains real report observations and model blockers',
   assert.equal(mlb.model.liveApproved,false);
   assert.deepEqual(mlb.decisionReasons,['Fixture: independent model is not approved.']);
   assert.equal(result.sports.find(row => row.sport === 'basketball_nba').dataStatus,'NO_UPCOMING_PRICES');
+});
+test('every review-queue price carries UTC as-of evidence, size and game date', async () => {
+  stub.setFixture(sport => report(['RETRIEVED'], sport === 'baseball_mlb'));
+  const result = await scanAllSports();
+  assert.doesNotThrow(() => parseDailyReport(result));
+  const [price] = result.reviewQueue;
+  assert.equal(price.asOf.sourceTimestamp, null);
+  assert.equal(price.asOf.freshness, 'STALE');
+  assert.deepEqual(price.asOf.staleReasons, ['SOURCE_TIMESTAMP_MISSING', 'FETCH_TIMESTAMP_MISSING']);
+  assert.equal(price.asOf.availableSize, null);
+  assert.equal(price.asOf.availableSizeReported, false);
+  assert.equal(price.asOf.staleAfterSeconds, 120);
+  assert.deepEqual(price.date, { startTimeUtc: '2099-10-25T20:00:00.000Z', gameDate: '2099-10-25', timezone: 'UTC' });
+  const mlb = result.sports.find(row => row.sport === 'baseball_mlb');
+  assert.equal(mlb.samples[0].asOf.freshness, 'STALE');
+  assert.equal(mlb.samples[0].date.gameDate, '2099-10-25');
 });
 test('rejected sport scan is distinct from fulfilled empty report', async () => {
   stub.setFixture(sport => {

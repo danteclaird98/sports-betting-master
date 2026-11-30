@@ -1,6 +1,7 @@
 import PropVerification from './PropVerification';
 import { dailyScanStatus } from '../shared/dailyScanStatus';
 import { dailyReportView, parseDailyReport, type DailyReport, type MarketSample } from '../shared/dailyReport';
+import { priceAsOf, PRICE_STALE_AFTER_SECONDS } from '../shared/priceAsOf';
 import type { PropObservation } from '../shared/propEvidence';
 import { MARKET_LABELS, marketKey } from '../shared/accountSlip';
 import { useEffect, useState } from 'react';
@@ -45,6 +46,24 @@ function priceLabel(sample: MarketSample) {
   return sample.publicDecimalPrice !== null
     ? sample.publicDecimalPrice.toFixed(2) + ' decimal (public)'
     : 'Price not available';
+}
+function isoLabel(iso: string | null) {
+  return iso ? iso.replace('.000Z', 'Z') : 'not provided';
+}
+/** Freshness is recomputed on every clock tick; a server FRESH label ages out too. */
+function asOfLabel(sample: MarketSample, now: number) {
+  const asOf = priceAsOf(
+    sample.asOf ?? { sourceTimestamp: null, fetchedAt: sample.retrievedAt, availableSize: null },
+    now,
+  );
+  const size = asOf.availableSizeReported ? String(asOf.availableSize) : 'not reported by source';
+  return {
+    stale: asOf.freshness === 'STALE',
+    text:
+      `Source time (UTC): ${isoLabel(asOf.sourceTimestamp)} · Fetched (UTC): ${isoLabel(asOf.fetchedAt)}` +
+      ` · Age: ${asOf.ageSeconds === null ? 'unknown' : asOf.ageSeconds + ' s'} · Size: ${size}`,
+    reasons: asOf.staleReasons.map((reason) => reason.replaceAll('_', ' ').toLowerCase()).join(', '),
+  };
 }
 function selectionLabel(sample: MarketSample) {
   const prefix = sample.player ? sample.player + ' · ' : '';
@@ -317,7 +336,9 @@ export default function DailyDashboard({
               <p className="simpleEmpty">{scanState.description}</p>
             ) : (
               <div className="simpleMarketList">
-                {visible.map((row, index) => (
+                {visible.map((row, index) => {
+                  const asOf = asOfLabel(row, now);
+                  return (
                   <article
                     className="simpleMarket"
                     key={[
@@ -332,9 +353,11 @@ export default function DailyDashboard({
                   >
                     <div className="simpleMarketTop">
                       <span className="simpleSport">
-                        {row.sportName} · {timeLabel(row.startTime)}
+                        {row.sportName} · Game date {row.date?.gameDate ?? row.startTime.slice(0, 10)} · {timeLabel(row.startTime)}
                       </span>
-                      <span className="simpleWatch">WATCH · NOT VERIFIED</span>
+                      <span className="simpleWatch">
+                        {asOf.stale ? 'STALE · ' : ''}WATCH · NOT VERIFIED
+                      </span>
                     </div>
                     <h3>{selectionLabel(row)}</h3>
                     <p>{row.event}</p>
@@ -368,6 +391,11 @@ export default function DailyDashboard({
                       </span>
                       <span>EV not established</span>
                     </div>
+                    <p className="simpleAsOf">
+                      {asOf.text}
+                      {asOf.stale &&
+                        ` · STALE (older than ${PRICE_STALE_AFTER_SECONDS} s or unverifiable: ${asOf.reasons})`}
+                    </p>
                     {row.type === 'prop' &&
                       row.player &&
                       row.line !== null &&
@@ -379,7 +407,8 @@ export default function DailyDashboard({
                         />
                       )}
                   </article>
-                ))}
+                  );
+                })}
               </div>
             )}
             <p className="simpleCaution">

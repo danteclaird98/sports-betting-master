@@ -1,4 +1,6 @@
 import { deVigProportional } from './researchControls';
+import { priceAsOf, type PriceAsOf } from '../shared/priceAsOf.ts';
+import { gameDate, type GameDate } from '../shared/gameDate.ts';
 
 type Row = Record<string, unknown>;
 const rec = (v: unknown): Row => v && typeof v === 'object' && !Array.isArray(v) ? v as Row : {};
@@ -28,7 +30,8 @@ export function readArchivedNflOdds(input:unknown) {
   const rejected=(key:string)=>{counts[key]=(counts[key]??0)+1;};
   const paired:Array<{game:string;providerEventId:string;nflverseGameId:null;player:string;playerId:null;
     market:string;line:number;book:string;decimalOver:number;decimalUnder:number;
-    fairOver:number;fairUnder:number;margin:number;quoteAt:string;startTime:string}>=[];
+    fairOver:number;fairUnder:number;margin:number;quoteAt:string;startTime:string;asOf:PriceAsOf;date:GameDate}>=[];
+  const evaluatedAt=Date.now();
   for(const e of events){
     const kickoff=at(e.commence_time);
     if(e.sport_key!=='americanfootball_nfl'||!str(e.id)||!str(e.away_team)||!str(e.home_team)||
@@ -70,7 +73,10 @@ export function readArchivedNflOdds(input:unknown) {
           paired.push({game:str(e.away_team)+' @ '+str(e.home_team),providerEventId:str(e.id),
             nflverseGameId:null,player:row.player,playerId:null,market,line:row.line,book,
             decimalOver:row.over,decimalUnder:row.under,fairOver:fair.fair[0],
-            fairUnder:fair.fair[1],margin:fair.margin,quoteAt:str(m.last_update),startTime:str(e.commence_time)});
+            fairUnder:fair.fair[1],margin:fair.margin,quoteAt:str(m.last_update),startTime:str(e.commence_time),
+            // Archive snapshot time stands in for the fetch; archived prices are expected to read STALE.
+            asOf:priceAsOf({sourceTimestamp:str(m.last_update),fetchedAt:str(payload.timestamp),availableSize:null},evaluatedAt),
+            date:gameDate(str(e.commence_time))});
         }
       }
     }

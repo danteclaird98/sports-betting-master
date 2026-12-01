@@ -1,5 +1,7 @@
 import { secrets } from '../../../runtime/sdk.ts';
 import { getNhlHistoricalPredictions } from './nhlLeagueBacktest';
+import { priceAsOf } from '../shared/priceAsOf.ts';
+import { gameDate } from '../shared/gameDate.ts';
 
 type ProviderLine = {
   game_id?:string; game_date?:string; player_name?:string; player_id?:number|null;
@@ -167,6 +169,7 @@ export async function auditNhlPrice(gameId:string,confirmCredits:unknown) {
     const game=await officialGame(gameId);
     const official=await officialPlayerShots(gameId);
     const predictions=await getNhlHistoricalPredictions(Number(gameId));
+    const fetchedAt=new Date().toISOString();
     const response=await providerRequest(key,{game_id:gameId,market,snapshot_type:'closing'});
     const payload=response as SourceResponse;
     if(payload.snapshot_type!=='closing'||payload.games!==1||!Array.isArray(payload.props)||
@@ -194,7 +197,10 @@ export async function auditNhlPrice(gameId:string,confirmCredits:unknown) {
         noVigOver:rawOver/sum,modelOver:ref.probability,actualShots:actual.shots,
         observedOver:actual.shots>(p.line as number),
         illustrativeModelOverDifference:ref.probability-rawOver/sum,
-        status:'RETROSPECTIVE_MATCH_ONLY',eligibleToRecommend:false});
+        status:'RETROSPECTIVE_MATCH_ONLY',eligibleToRecommend:false,
+        // Archived closing price: expected STALE; shown so its age is never implied.
+        asOf:priceAsOf({sourceTimestamp:p.captured_at,fetchedAt,availableSize:null}),
+        date:gameDate(game.startTimeUTC)});
     }
     return {
       status:'MATCHED_HISTORICAL_QUOTES_RESEARCH_ONLY',

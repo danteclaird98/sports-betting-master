@@ -1,4 +1,6 @@
 /** Read-only boundary to the existing Python odds service; never fetches vendors. */
+import { priceAsOf } from '../shared/priceAsOf.ts';
+import { gameDate } from '../shared/gameDate.ts';
 export type Resource = 'status' | 'events' | 'event' | 'markets' | 'latest' | 'history' | 'bookmakers';
 export type Settings = { baseUrl: string; token: string };
 type Mode = 'mock' | 'no_sources' | 'configured_sources';
@@ -38,7 +40,7 @@ function rows(value: unknown): unknown[] {
 function event(value: unknown) {
   const r = object(value);
   return { id: id(r.id), sport: text(r.sport), league: text(r.league), home_team: text(r.home_team),
-    away_team: text(r.away_team), start_time_utc: utc(r.start_time_utc) };
+    away_team: text(r.away_team), start_time_utc: utc(r.start_time_utc), date: gameDate(r.start_time_utc) };
 }
 function market(value: unknown) {
   const r = object(value), marketId = id(r.id), kind = text(r.type);
@@ -58,8 +60,11 @@ function odds(value: unknown) {
   if (!Number.isSafeInteger(price) || Math.abs(Number(price)) < 100 || Math.abs(Number(price)) > 1e12) {
     throw new BoundaryError('INVALID_BACKEND_RESPONSE');
   }
+  const fetchedAt = utc(r.fetched_at);
+  // This API exposes only the backend's fetch time, never the bookmaker's quote time.
   return { selection_id: id(r.selection_id), bookmaker_id: id(r.bookmaker_id),
-    price_american: price as number, fetched_at: utc(r.fetched_at) };
+    price_american: price as number, fetched_at: fetchedAt,
+    asOf: priceAsOf({ sourceTimestamp: null, fetchedAt, availableSize: null }) };
 }
 function bookmaker(value: unknown) {
   const r = object(value);

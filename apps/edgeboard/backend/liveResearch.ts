@@ -4,6 +4,16 @@ import { independentModelStatus, receptionEstimate } from './independentReceptio
 import { receptionFeatures } from './receptionFeatures';
 import { normalizeName, effectiveQuoteAge, type LiveQuote } from './liveTypes';
 import { readLiveSnapshots } from './liveQuoteStorage';
+import { priceAsOf, type PriceAsOf } from '../shared/priceAsOf.ts';
+import { gameDate } from '../shared/gameDate.ts';
+
+/** Source time = provider oddsAt, else retrievedAt minus the provider-reported age; fetch = retrievedAt. */
+export function liveQuoteAsOf(quote:Pick<LiveQuote,'oddsAt'|'retrievedAt'|'ageSeconds'>,now=Date.now()):PriceAsOf {
+  const retrieved=Date.parse(quote.retrievedAt);
+  const derived=quote.ageSeconds!==null&&Number.isFinite(quote.ageSeconds)&&quote.ageSeconds>=0&&Number.isFinite(retrieved)
+    ?retrieved-quote.ageSeconds*1000:null;
+  return priceAsOf({sourceTimestamp:quote.oddsAt??derived,fetchedAt:quote.retrievedAt,availableSize:null},now);
+}
 
 export async function liveBoard(eventId?:string,date?:string) {
   const [scoreboard,provider]=await Promise.all([liveScoreboard(date),liveProviderStatus()]);
@@ -42,7 +52,7 @@ export async function enrichLiveQuotes(eventId:string,quotes:LiveQuote[]) {
     const priced=quote.decimalOdds!==null&&estimate!==null&&quote.settlementRules!==null
       &&age!==null&&age>=0&&age<=90&&['open','active','available'].includes(quote.status.toLowerCase())
       &&!['underdog','prizepicks','pick6','sleeper','betr'].includes(quote.book);
-    return {...quote,estimate,modelReason,
+    return {...quote,asOf:liveQuoteAsOf(quote),date:gameDate(context.game.startTime),estimate,modelReason,
       researchEv:priced?estimate!.probability*quote.decimalOdds!-1:null,
       researchLowEv:priced?estimate!.probabilityLow*quote.decimalOdds!-1:null,
       breakEvenProbability:quote.decimalOdds===null?null:1/quote.decimalOdds,

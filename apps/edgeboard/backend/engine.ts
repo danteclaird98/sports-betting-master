@@ -2,6 +2,8 @@ import { secrets } from '../../../runtime/sdk.ts';
 import { scanNflKymGameLines } from './gameLines';
 import { scanFreeUnderdog } from './freeUnderdog';
 import { evaluateResearch, type ResearchResult } from './researchControls';
+import { priceAsOf, type PriceAsOf } from '../shared/priceAsOf';
+import { gameDate, type GameDate } from '../shared/gameDate';
 
 type PropRow = {
   event_id?: string;
@@ -55,6 +57,8 @@ type Edge = {
   lineMovement: 'strengthening' | 'weakening' | 'stable' | 'unknown';
   verification: 'verified' | 'thin' | 'pending';
   research?: ResearchResult;
+  asOf?: PriceAsOf;
+  date?: GameDate;
 };
 
 type EdgeCandidate = Edge & {
@@ -89,6 +93,9 @@ type KalshiMarket = {
   close_time?: string;
   yes_bid_dollars?: string;
   yes_ask_dollars?: string;
+  updated_time?: string;
+  yes_bid_size_fp?: string;
+  yes_ask_size_fp?: string;
 };
 
 type KalshiReference = {
@@ -96,7 +103,30 @@ type KalshiReference = {
   title: string;
   yesProbability: number | null;
   closeTime: string | null;
+  asOf?: PriceAsOf;
+  date?: GameDate;
 };
+
+/**
+ * As-of evidence for a scanned price whose source reports an age rather than
+ * a timestamp: sourceTimestamp = (moment the age was measured) - age.
+ */
+export function asOfFromAge(
+  ageSeconds: number | null,
+  ageMeasuredAtMs: number,
+  fetchedAtMs: number,
+  commenceTime: string | null | undefined,
+  now = Date.now(),
+): { asOf: PriceAsOf; date: GameDate } {
+  const sourceTimestamp =
+    typeof ageSeconds === 'number' && Number.isFinite(ageSeconds) && ageSeconds >= 0
+      ? ageMeasuredAtMs - ageSeconds * 1000
+      : null;
+  return {
+    asOf: priceAsOf({ sourceTimestamp, fetchedAt: fetchedAtMs, availableSize: null }, now),
+    date: gameDate(commenceTime),
+  };
+}
 
 const referenceBooks = new Set([
   'draftkings',
@@ -541,6 +571,7 @@ async function scanParlay(
     limit: '10000',
   });
   const url = `https://parlay-api.com/v1/sports/${sport}/props?${query.toString()}`;
+  const propsFetchedAt = Date.now();
   const { response, text } = await fetchText(url, {
     headers: { 'X-API-Key': key },
   });
@@ -657,7 +688,9 @@ async function scanParlay(
 
   for (const [eventId, group] of selectedEventGroups) {
     rawEventChecks += 1;
+    const rawFetchedAt = Date.now();
     const raw = await rawUnderdogEventSeries(key, sport, eventId);
+    const ageMeasuredAt = Date.now();
     if (raw.remaining !== null) remainingCredits = raw.remaining;
     rawSeriesTruncated = rawSeriesTruncated || raw.truncated;
     for (const candidate of group) {
@@ -684,6 +717,7 @@ async function scanParlay(
         underdogAgeSeconds: quote.ageSeconds,
         verification: candidate.refCount >= 2 ? 'verified' : 'thin',
         research: researchForCandidate(candidate, quote.multiplier, quote.ageSeconds, 'underdog-via-parlay'),
+        ...asOfFromAge(quote.ageSeconds, ageMeasuredAt, rawFetchedAt, candidate.commenceTime),
       });
     }
   }
@@ -708,6 +742,7 @@ async function scanParlay(
       roiPct: null,
       lineMovement: 'unknown',
       verification: 'pending',
+      ...asOfFromAge(candidate.underdogAgeSeconds, scanStartedAt, propsFetchedAt, candidate.commenceTime),
     }));
   const edges: Edge[] = [...verifiedEdges, ...pendingEdges];
   const researchPassCount = edges.filter(edge => edge.research?.status === 'PASSES_RESEARCH').length;
@@ -790,6 +825,30 @@ function dollars(value?: string) {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+/**
+ * Kalshi reference price as-of: market updated_time as source time; size is
+ * the smaller quoted side when the reference is a bid/ask midpoint.
+ */
+export function kalshiAsOf(
+  market: { updated_time?: string },
+  fetchedAtMs: number,
+  startDate: string | null,
+  hasBid: boolean,
+  hasAsk: boolean,
+  bidSize: number | null,
+  askSize: number | null,
+  now = Date.now(),
+): { asOf: PriceAsOf; date: GameDate } {
+  const availableSize =
+    hasBid && hasAsk
+      ? bidSize !== null && askSize !== null ? Math.min(bidSize, askSize) : null
+      : hasAsk ? askSize : hasBid ? bidSize : null;
+  return {
+    asOf: priceAsOf({ sourceTimestamp: market.updated_time ?? null, fetchedAt: fetchedAtMs, availableSize }, now),
+    date: gameDate(startDate),
+  };
+}
+
 async function kalshiReferences(
   sport: string,
   from?: string,
@@ -815,6 +874,7 @@ async function kalshiReferences(
   };
   const end = to ? Date.parse(to) : NaN;
   const eventTickers = new Set<string>();
+  const tickerStart = new Map<string, string>();
   for (const milestone of milestoneJson.milestones ?? []) {
     if (milestone.start_date && Number.isFinite(end)) {
       const startTime = Date.parse(milestone.start_date);
@@ -825,6 +885,7 @@ async function kalshiReferences(
       ...(milestone.related_event_tickers ?? []),
     ]) {
       eventTickers.add(ticker);
+      if (milestone.start_date && !tickerStart.has(ticker)) tickerStart.set(ticker, milestone.start_date);
       if (eventTickers.size >= 12) break;
     }
     if (eventTickers.size >= 12) break;
@@ -832,14 +893,16 @@ async function kalshiReferences(
 
   const eventResults = await Promise.all(
     [...eventTickers].map(async ticker => {
+      const fetchedAt = Date.now();
       const response = await fetch(
         `https://external-api.kalshi.com/trade-api/v2/events/${encodeURIComponent(ticker)}?with_nested_markets=true`
       );
       if (!response.ok) return null;
-      return (await response.json()) as {
+      const body = (await response.json()) as {
         event?: { title?: string; markets?: KalshiMarket[] };
         markets?: KalshiMarket[];
       };
+      return { ...body, fetchedAt, startDate: tickerStart.get(ticker) ?? null };
     })
   );
 
@@ -856,11 +919,14 @@ async function kalshiReferences(
         bid !== null && ask !== null
           ? (bid + ask) / 2
           : ask ?? bid;
+      const bidSize = dollars(market.yes_bid_size_fp);
+      const askSize = dollars(market.yes_ask_size_fp);
       refs.push({
         ticker: market.ticker ?? '',
         title: `${eventTitle}${market.title ? ` — ${market.title}` : market.yes_sub_title ? ` — ${market.yes_sub_title}` : ''}`,
         yesProbability: probability,
         closeTime: market.close_time ?? null,
+        ...kalshiAsOf(market, item.fetchedAt, item.startDate, bid !== null, ask !== null, bidSize, askSize),
       });
       if (refs.length >= 20) return refs;
     }

@@ -2,6 +2,8 @@ import { secrets } from '../../../runtime/sdk.ts';
 import { fetchAlternativeNflOdds, type NormalizedOddsEvent, type ProviderHealth } from './altOdds';
 import { fetchNflGameContext } from './nflContext';
 import { BANKROLL_POLICY, EDGE_MODEL_VERSION, scoreKymEdge } from './edgePolicy';
+import { priceAsOf, type PriceAsOf } from '../shared/priceAsOf';
+import { gameDate, type GameDate } from '../shared/gameDate';
 
 type OddsOutcome = {
   name?: string;
@@ -73,6 +75,9 @@ export type KymGameLineEdge = {
   stakeSuggestion?: string;
   expiresAt?: string | null;
   reverifyInstruction?: string;
+  /** As-of evidence for the consensus line: oldest contributing sportsbook update; STALE if any book omits one. */
+  asOf?: PriceAsOf;
+  date?: GameDate;
   qualityWarnings?: string[];
   uncertaintyDiscountPct?: number | null;
 };
@@ -140,16 +145,45 @@ function sourceName(book: OddsBook) {
 }
 
 function quoteSet(event: OddsEvent, marketKey: 'spreads' | 'totals', outcomeName: string, predictions: boolean) {
-  const quotes: Array<{ point: number; source: string }> = [];
+  const quotes: Array<{ point: number; source: string; updatedAtMs: number | null }> = [];
   for (const book of event.bookmakers ?? []) {
     const key = (book.key ?? '').toLowerCase();
     if (!key || excludedBookKeys.has(key) || !freshEnough(book)) continue;
     if (predictionBookKeys.has(key) !== predictions) continue;
     const point = pointFor(book, marketKey, outcomeName);
     if (point === null) continue;
-    quotes.push({ point, source: sourceName(book) });
+    quotes.push({ point, source: sourceName(book), updatedAtMs: bookUpdatedAtMs(book) });
   }
   return quotes;
+}
+
+/** Source update time for one book, or null when the book does not report one. */
+function bookUpdatedAtMs(book: OddsBook): number | null {
+  const millis = typeof book.last_update_ms === 'number'
+    ? book.last_update_ms
+    : book.last_update
+      ? Date.parse(book.last_update)
+      : NaN;
+  return Number.isFinite(millis) && millis > 0 ? millis : null;
+}
+
+/**
+ * The consensus line is only as current as its oldest input, so the as-of
+ * source time is the oldest contributing book update. One book without a
+ * timestamp makes the whole line unverifiable (sourceTimestamp null -> STALE).
+ */
+export function consensusAsOf(
+  quotes: Array<{ updatedAtMs: number | null }>,
+  fetchedAt: string,
+  commenceTime: string | null | undefined,
+  now = Date.now(),
+): { asOf: PriceAsOf; date: GameDate } {
+  const times = quotes.map(item => item.updatedAtMs);
+  const sourceTimestamp = times.length && times.every((t): t is number => t !== null) ? Math.min(...times) : null;
+  return {
+    asOf: priceAsOf({ sourceTimestamp, fetchedAt, availableSize: null }, now),
+    date: gameDate(commenceTime),
+  };
 }
 
 function crossesKeyNumber(baseline: number, consensus: number) {
@@ -172,7 +206,7 @@ function formatSpread(team: string, line: number) {
   return `${team} ${line > 0 ? '+' : ''}${line}`;
 }
 
-function buildSpreadEdge(event: OddsEvent, team: string, baselineLine: number): KymGameLineEdge | null {
+function buildSpreadEdge(event: OddsEvent, team: string, baselineLine: number, fetchedAt: string): KymGameLineEdge | null {
   const sportsbook = quoteSet(event, 'spreads', team, false);
   if (sportsbook.length < 2) return null;
   const points = sportsbook.map(item => item.point);
@@ -205,10 +239,11 @@ function buildSpreadEdge(event: OddsEvent, team: string, baselineLine: number): 
     confidence: confidenceFor(sportsbook.length, consensusLow, consensusHigh, predictionConsensus, consensusLine),
     action: strong ? 'PICK NOW' : 'WAIT',
     status: strong ? 'strong' : 'watch',
+    ...consensusAsOf(sportsbook, fetchedAt, event.commence_time),
   };
 }
 
-function buildTotalEdge(event: OddsEvent, baselineLine: number): KymGameLineEdge | null {
+function buildTotalEdge(event: OddsEvent, baselineLine: number, fetchedAt: string): KymGameLineEdge | null {
   const sportsbook = quoteSet(event, 'totals', 'Over', false);
   if (sportsbook.length < 2) return null;
   const points = sportsbook.map(item => item.point);
@@ -242,6 +277,7 @@ function buildTotalEdge(event: OddsEvent, baselineLine: number): KymGameLineEdge
     confidence: confidenceFor(sportsbook.length, consensusLow, consensusHigh, predictionConsensus, consensusLine),
     action: strong ? 'PICK NOW' : 'WAIT',
     status: strong ? 'strong' : 'watch',
+    ...consensusAsOf(sportsbook, fetchedAt, event.commence_time),
   };
 }
 
@@ -503,6 +539,8 @@ export async function scanNflKymGameLines(
   allowProviderRequests = false,
 ) {
   if (input.mode === 'demo') return demoResponse();
+  // Request start: a conservative fetch time for every merged provider row.
+  const fetchedAt = new Date().toISOString();
   const key = allowProviderRequests ? await readParlayKey() : null;
   const parlay = key
     ? await fetchOdds(key, input.from, input.to)
@@ -570,17 +608,17 @@ export async function scanNflKymGameLines(
     }
     if (typeof baseline.awaySpread === 'number' && event.away_team) {
       baselineMarketsCompared += 1;
-      const edge = buildSpreadEdge(event, event.away_team, baseline.awaySpread);
+      const edge = buildSpreadEdge(event, event.away_team, baseline.awaySpread, fetchedAt);
       if (edge) edges.push(edge);
     }
     if (typeof baseline.homeSpread === 'number' && event.home_team) {
       baselineMarketsCompared += 1;
-      const edge = buildSpreadEdge(event, event.home_team, baseline.homeSpread);
+      const edge = buildSpreadEdge(event, event.home_team, baseline.homeSpread, fetchedAt);
       if (edge) edges.push(edge);
     }
     if (typeof baseline.total === 'number') {
       baselineMarketsCompared += 1;
-      const edge = buildTotalEdge(event, baseline.total);
+      const edge = buildTotalEdge(event, baseline.total, fetchedAt);
       if (edge) edges.push(edge);
     }
   }

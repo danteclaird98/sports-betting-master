@@ -1,4 +1,6 @@
 import { secrets } from '../../../runtime/sdk.ts';
+import { priceAsOf } from '../shared/priceAsOf.ts';
+import { gameDate } from '../shared/gameDate.ts';
 
 type Row = Record<string, unknown>;
 export type CaesarsQuote = {
@@ -171,6 +173,9 @@ export function describeCaesars(feed: Feed, now = Date.now(), sport = 'americanf
     settlementRules: 'UNVERIFIED',
     independentProbability: null,
     estimatedEv: null,
+    // Source time = provider last_update; fetch = this feed's retrieval. No size is reported.
+    asOf: priceAsOf({ sourceTimestamp: q.oddsAt, fetchedAt: feed.retrievedAt, availableSize: null }, now),
+    date: gameDate(q.startTime),
   }));
   const freshCount = quotes.filter((q) => q.fresh).length;
   return {
